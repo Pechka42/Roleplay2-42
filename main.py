@@ -1,27 +1,56 @@
-import asyncio
-import nest_asyncio
 import logging
+import asyncio
 from bot import TelegramBot
 from config import Config
+from aiohttp import web
+import nest_asyncio
 
-logging.basicConfig(level=logging.INFO)
+# Настраиваем логирование
+logging.basicConfig(
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    level=logging.INFO
+)
+logger = logging.getLogger(__name__)
+
+async def handle(request):
+    return web.Response(text="Bot is running")
+
+async def start_web_server():
+    app = web.Application()
+    app.add_routes([web.get('/', handle)])
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, '0.0.0.0', 8080)  # Порт 8080, можно менять
+    await site.start()
+    logger.info("Web server started on port 8080")
 
 async def main():
-    config = Config()
-    if not config.TELEGRAM_BOT_TOKEN or not config.DEEPSEEK_API_KEY:
-        print("Ошибка: TELEGRAM_BOT_TOKEN и DEEPSEEK_API_KEY должны быть в переменных окружения.")
-        return
-    bot = TelegramBot(config)
-    await bot.start()
+    try:
+        config = Config()
+
+        if not config.TELEGRAM_BOT_TOKEN:
+            logger.error("TELEGRAM_BOT_TOKEN environment variable is required")
+            return
+
+        if not config.DEEPSEEK_API_KEY:
+            logger.error("DEEPSEEK_API_KEY environment variable is required")
+            return
+
+        bot = TelegramBot(config)
+        logger.info("Starting Telegram bot...")
+
+        # Запускаем бот и веб-сервер одновременно
+        await asyncio.gather(
+            bot.start(),
+            start_web_server()
+        )
+
+    except KeyboardInterrupt:
+        logger.info("Bot stopped by user")
+    except Exception as e:
+        logger.error(f"Fatal error: {e}")
+        raise
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(main())
-    except RuntimeError as e:
-        if "asyncio.run() cannot be called from a running event loop" in str(e):
-            nest_asyncio.apply()
-            loop = asyncio.get_event_loop()
-            loop.create_task(main())
-            loop.run_forever()
-        else:
-            raise
+    nest_asyncio.apply()
+    asyncio.run(main())
